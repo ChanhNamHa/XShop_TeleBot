@@ -1,24 +1,34 @@
-﻿using System.Text;
+﻿using Dapper;
+using DotNetEnv;
+using Microsoft.Data.SqlClient;
+// Sử dụng các namespace mới theo tài liệu
+using PayOS;
+using PayOS.Models;
+using PayOS.Models.V2.PaymentRequests;
+using System.Text;
+using System.Transactions;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
-using Microsoft.Data.SqlClient;
-using Dapper;
-using DotNetEnv;
 
 Env.Load();
 
+// 1. Khởi tạo đối tượng PayOSClient theo tài liệu mới
+var payOS = new PayOSClient(
+    Environment.GetEnvironmentVariable("PAYOS_CLIENT_ID"),
+    Environment.GetEnvironmentVariable("PAYOS_API_KEY"),
+    Environment.GetEnvironmentVariable("PAYOS_CHECKSUM_KEY")
+);
+
 var botClient = new TelegramBotClient(Environment.GetEnvironmentVariable("BOT_TOKEN"));
 string dbConn = Environment.GetEnvironmentVariable("DB_CONN");
-
-// Lưu trạng thái mua hàng của User (Tạm thời trong bộ nhớ)
 var userState = new Dictionary<long, PurchaseSession>();
 
 using var cts = new CancellationTokenSource();
 
-Console.WriteLine("Bot is starting...");
+Console.WriteLine("🚀 Bot X-Store đang chạy với PayOS SDK mới...");
 
 botClient.StartReceiving(HandleUpdateAsync, HandleErrorAsync, new ReceiverOptions { AllowedUpdates = Array.Empty<UpdateType>() }, cts.Token);
 
@@ -26,141 +36,270 @@ Console.ReadLine();
 
 async Task HandleUpdateAsync(ITelegramBotClient bot, Update update, CancellationToken ct)
 {
-    // 1. Xử lý Message văn bản
     if (update.Message is { Text: { } messageText })
     {
         long chatId = update.Message.Chat.Id;
-        string username = update.Message.From?.FirstName ?? "User";
-        if (messageText.StartsWith("/"))
+        if (messageText.StartsWith("/")) { userState.Remove(chatId); }
+        else if (userState.ContainsKey(chatId) && userState[chatId].Step == "WaitingForQty")
         {
-            userState.Remove(chatId);
-        }
-        // Kiểm tra nếu User đang trong luồng nhập số lượng
-        else if(userState.ContainsKey(chatId) && userState[chatId].Step == "WaitingForQty")
-        {
-            // Kiểm tra xem nội dung nhập vào có phải là số nguyên dương hay không
             if (int.TryParse(messageText, out int qty) && qty > 0)
             {
-                // Nếu đúng là số, tiến hành xử lý giao dịch
                 await ProcessQuantityInput(bot, update.Message, userState[chatId]);
             }
             else
             {
-                // Nếu không phải kiểu số, thông báo lỗi và HỦY trạng thái chờ để giải phóng User
-                await bot.SendMessage(chatId, "❌ Không phải kiểu số. Hủy nhập số lượng!");
-                userState.Remove(chatId);
+                await bot.SendMessage(chatId, "❌ Vui lòng nhập số lượng hợp lệ.", cancellationToken: ct);
             }
+            return;
         }
 
         switch (messageText.Split(' ')[0].ToLower())
         {
             case "/start":
-                string startMsg = $"👋 Xin chào {username}!\n\nChào mừng bạn đến với **X(Twitter) Account Store** 🎉\n\nĐể bắt đầu sử dụng ngay, hãy nhấn vào các nút menu bên dưới nhé!\n\n📋 Các lệnh nhanh:\n• /price — Xem Báo Giá\n• /count — Số Lượng Hàng Hiện Có Trong Kho\n• /buy — Tôi Muốn Mua Hàng\n\nBạn cũng chỉ cần gõ dấu / là Telegram sẽ hiện đầy đủ danh sách lệnh.";
-                await bot.SendMessage(chatId, startMsg, parseMode: ParseMode.Markdown);
+                await bot.SendMessage(chatId, "👋 Xin chào đến với shop acc X!!! \n\n 📋 Các lệnh nhanh:\n 🛒 /buy Mua hàng.\n ⏱ /history Xem Lịch sử đơn Hàng\n\n 📊 **BÁO GIÁ TÀI KHOẢN X**\n🆕 **X New**: \n<150(999đ / 1) \n>= 150(819đ / 1) ₫\n📅 **X 7 Days**: \n< 150(1.199đ / 1)\n>= 150(819đ / 1)", cancellationToken: ct);
                 break;
-
-            case "/price":
-                string priceMsg = "📊 **BÁO GIÁ TÀI KHOẢN X (Twitter)**\n\n" +
-                                 "🆕 **X New (24h)**\n• Dưới 150 acc: 999 ₫\n• 150 - 4.999 acc: 819 ₫\n• Trên 5.000 acc: 779 ₫\n\n" +
-                                 "📅 **X Tuổi trên 7 ngày**\n• Dưới 150 acc: 1.199 ₫\n• 150 - 4.999 acc: 899 ₫\n• Trên 5.000 acc: 859 ₫";
-                await bot.SendMessage(chatId, priceMsg, parseMode: ParseMode.Markdown);
-                break;
-
-            case "/count":
-                using (var db = new SqlConnection(dbConn)) {
-                    int cNew = db.ExecuteScalar<int>("SELECT COUNT(*) FROM X_Acc WHERE AccNew=1 AND IsSold=0");
-                    int cOld = db.ExecuteScalar<int>("SELECT COUNT(*) FROM X_Acc WHERE AccNew=0 AND IsSold=0");
-                    await bot.SendMessage(chatId, $"📦 **CẬP NHẬT KHO HÀNG X**\n\n🆕 X new (24h): {cNew} tài khoản\n📅 X 7 Days: {cOld} tài khoản", parseMode: ParseMode.Markdown);
-                }
-                break;
-
             case "/buy":
-                var inlineKeyboard = new InlineKeyboardMarkup(new[] {
-                    new [] { InlineKeyboardButton.WithCallbackData("Xnew", "buy_1"), InlineKeyboardButton.WithCallbackData("X7days", "buy_0") }
+                var keyboard = new InlineKeyboardMarkup(new[] {
+                    new [] { InlineKeyboardButton.WithCallbackData("X New", "buy_1"), InlineKeyboardButton.WithCallbackData("X 7 Days", "buy_0") }
                 });
-                await bot.SendMessage(chatId, "Chọn Sản Phẩm Muốn Mua:", replyMarkup: inlineKeyboard);
+                await bot.SendMessage(chatId, "Chọn loại tài khoản:", replyMarkup: keyboard, cancellationToken: ct);
+                break;
+            case "/history":
+                using (var db = new SqlConnection(dbConn))
+                {
+                    var history = await db.QueryAsync<SoldAccount>(
+                        "SELECT TOP 5 * FROM Transactions WHERE ChatId = @chatId ORDER BY CreatedAt DESC",
+                        new { chatId });
+
+                    if (!history.Any())
+                    {
+                        await bot.SendMessage(chatId, "Bạn chưa có giao dịch nào.");
+                    }
+                    else
+                    {
+                        string msg = "📜 **5 Giao dịch gần nhất:**\n";
+                        foreach (var h in history)
+                            msg += $"📍 Đơn `{h.TransactionId}` - {h.PurchaseDate:dd/MM/yyyy HH:mm}\n";
+                        await bot.SendMessage(chatId, msg, parseMode: ParseMode.Markdown);
+                    }
+                }
                 break;
         }
     }
 
-    // 2. Xử lý Callback từ nút bấm
     if (update.CallbackQuery is { Data: { } data })
     {
         long chatId = update.CallbackQuery.From.Id;
-        bool isNew = data == "buy_1";
-        userState[chatId] = new PurchaseSession { AccNew = isNew, Step = "WaitingForQty" };
-        await bot.SendMessage(chatId, $"Bạn chọn mua **{(isNew ? "X New" : "X 7 Days")}**. Vui lòng nhập số lượng cần mua (Ví dụ: 10):", parseMode: ParseMode.Markdown);
+        var checkAccNew = data == "buy_1";
+        userState[chatId] = new PurchaseSession { AccNew = checkAccNew, Step = "WaitingForQty" };
+        string messageToUser = "";
+        IEnumerable<X_Acc> accs;
+        using (var db = new SqlConnection(dbConn))
+        {
+            accs= (await db.QueryAsync<X_Acc>(
+                "SELECT * FROM X_Acc WHERE IsSold = 0"
+            ));
+        }
+        messageToUser = checkAccNew ? $"✨Số lượng acc X New còn: {accs.Count(a => a.AccNew == false)}\nNhập số lượng cần mua: " : $"🕰️Số lượng acc 7 ngày còn: {accs.Count(a => a.AccNew == true)} \nNhập số lượng cần mua: ";
+        await bot.SendMessage(chatId, messageToUser, cancellationToken: ct);
     }
 }
 
 async Task ProcessQuantityInput(ITelegramBotClient bot, Message msg, PurchaseSession session)
 {
-    if (int.TryParse(msg.Text, out int qty) && qty > 0)
+    int qty = int.Parse(msg.Text);
+    long amount = CalculatePrice(qty, session.AccNew);
+    long orderCode = long.Parse(DateTime.Now.ToString("MMddHHmmss"));
+
+    await bot.SendMessage(msg.Chat.Id, "⏳ Đang tạo link thanh toán...");
+
+    try
     {
-        long amount = CalculatePrice(qty, session.AccNew);
-        string transId = "TX" + DateTime.Now.Ticks.ToString().Substring(10);
-        
-        await bot.SendMessage(msg.Chat.Id, "⏳ Đang tạo mã QR thanh toán, vui lòng chờ...");
+        // 2. Sử dụng CreatePaymentLinkRequest theo tài liệu mới
+        var paymentRequest = new CreatePaymentLinkRequest
+        {
+            OrderCode = orderCode,
+            Amount = amount,
+            Description = $"{qty}X",
+            // Bạn có thể để link web của bạn hoặc link telegram bot
+            CancelUrl = "https://t.me/ShopDanhBanX_bot",
+            ReturnUrl = "https://t.me/ShopDanhBanX_bot"
+        };
 
-        // Tạo Link VietQR
-        string qrUrl = $"https://img.vietqr.io/image/{Environment.GetEnvironmentVariable("BANK_BIN")}-{Environment.GetEnvironmentVariable("BANK_ACC")}-compact.jpg?amount={amount}&addInfo={transId}&accountName={Environment.GetEnvironmentVariable("BANK_NAME")}";
+        // Sử dụng phương thức CreateAsync từ tài liệu
+        var paymentLink = await payOS.PaymentRequests.CreateAsync(paymentRequest);
 
-        await bot.SendPhoto(msg.Chat.Id, InputFile.FromUri(qrUrl), 
-            caption: $"✅ Đơn hàng: {transId}\n💰 Tổng tiền: {amount:N0} ₫\n📌 Nội dung ck: `{transId}`\n\n(Hệ thống sẽ tự động gửi file sau khi nhận tiền)", parseMode: ParseMode.Markdown);
-        
-        // Luồng logic: Ở đây bạn nên có một Background Task check ngân hàng. 
-        // Giả lập sau 5s thanh toán thành công:
+        await bot.SendMessage(msg.Chat.Id,
+            $"✅ **Đơn hàng: {orderCode}**\n💰 Tiền: {amount:N0} ₫\n\nBấm nút để thanh toán:",
+            replyMarkup: new InlineKeyboardMarkup(InlineKeyboardButton.WithUrl("💳 Thanh Toán", paymentLink.CheckoutUrl)),
+            parseMode: ParseMode.Markdown);
+
+        // Luồng Check đơn hàng (Polling)
+        //_ = Task.Run(async () => {
+        //    int checks = 0;
+        //    while (checks < 60)
+        //    {
+        //        await Task.Delay(10000);
+        //        try
+        //        {
+        //            // Sử dụng GetAsync để lấy thông tin đơn hàng
+        //            var info = await payOS.PaymentRequests.GetAsync(orderCode);
+        //            Console.WriteLine($"Check đơn {orderCode}: Status={info.Status.ToString()}");
+        //            if (info.Status.ToString() == "Paid") { 
+        //                Console.WriteLine($"Check đơn Thành Công");
+        //                    await DeliverProduct(bot, msg.Chat.Id, orderCode.ToString(), qty, session.AccNew);
+        //                break;
+        //            }
+        //        }
+        //        catch { }
+        //        checks++;
+        //    }
+        //});
+        // Luồng Check đơn hàng (Polling)
         _ = Task.Run(async () => {
-            await Task.Delay(5000); 
-            await DeliverProduct(bot, msg.Chat.Id, transId, qty, session.AccNew);
+            int checks = 0;
+            bool isCompleted = false; // Biến để dừng vòng lặp khi có kết quả cuối cùng
+
+            while (checks < 10 && !isCompleted)
+            {
+                await Task.Delay(60000); // Check mỗi 1p
+                try
+                {
+                    var info = await payOS.PaymentRequests.GetAsync(orderCode);
+                    string status = info.Status.ToString();
+
+                    Console.WriteLine($"Check đơn {orderCode}: Status={status}");
+
+                    // 1. Trường hợp thanh toán thành công
+                    if (status == "Paid")
+                    {
+                        Console.WriteLine($"Check đơn {orderCode} Thành Công");
+                        await DeliverProduct(bot, msg.Chat.Id, orderCode.ToString(), qty, session.AccNew);
+                        isCompleted = true;
+                    }
+                    // 2. Trường hợp QUÁ THỜI GIAN (Expired)
+                    else if (status == "Expired")
+                    {
+                        await bot.SendMessage(msg.Chat.Id, $"⏰ **Quá thời gian giao dịch!**\nĐơn hàng `{orderCode}` của bạn đã hết hạn thanh toán và bị hủy tự động.", parseMode: ParseMode.Markdown);
+                        isCompleted = true;
+                    }
+                    // 3. Trường hợp KHÁCH HỦY (Cancelled)
+                    else if (status == "Cancelled")
+                    {
+                        await bot.SendMessage(msg.Chat.Id, $"❌ **Giao dịch đã bị hủy!**\nHệ thống đã ghi nhận yêu cầu hủy đơn hàng `{orderCode}` của bạn.", parseMode: ParseMode.Markdown);
+                        isCompleted = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Chỉ log lỗi, không dừng polling để tránh mất đơn nếu mạng chập chờn
+                    Console.WriteLine($"Lỗi polling đơn {orderCode}: {ex.Message}");
+                }
+                checks++;
+            }
+
+            // Nếu sau 60 lần check (10 phút) mà vẫn chưa Paid/Cancelled/Expired
+            if (!isCompleted)
+            {
+                await bot.SendMessage(msg.Chat.Id, $"⚠️ **Thông báo:** Đơn hàng `{orderCode}` đã dừng kiểm tra tự động. Nếu bạn đã thanh toán sau thời gian này, vui lòng liên hệ Admin.");
+            }
         });
-
-        userState.Remove(msg.Chat.Id);
     }
-    else {
-        await bot.SendMessage(msg.Chat.Id, "❌ Số lượng không hợp lệ. Vui lòng nhập số nguyên dương:");
+    catch (Exception ex)
+    {
+        await bot.SendMessage(msg.Chat.Id, "❌ Lỗi: " + ex.Message);
     }
-}
-
-long CalculatePrice(int qty, bool isNew) {
-    if (isNew) {
-        if (qty < 150) return qty * 999;
-        if (qty < 5000) return qty * 819;
-        return qty * 779;
-    } else {
-        if (qty < 150) return qty * 1199;
-        if (qty < 5000) return qty * 899;
-        return qty * 859;
-    }
+    userState.Remove(msg.Chat.Id);
 }
 
 async Task DeliverProduct(ITelegramBotClient bot, long chatId, string transId, int qty, bool isNew)
 {
     using var db = new SqlConnection(dbConn);
-    var accs = (await db.QueryAsync<X_Acc>("SELECT TOP (@qty) * FROM X_Acc WHERE AccNew=@isNew AND IsSold=0", new { qty, isNew })).ToList();
+    await db.OpenAsync();
+    using var transaction = db.BeginTransaction(); // Bắt đầu Transaction để an toàn dữ liệu
 
-    if (accs.Count < qty) {
-        await bot.SendMessage(chatId, "😔 Rất tiếc, kho hàng vừa hết. Vui lòng liên hệ Admin để hoàn tiền.");
-        return;
+    try
+    {
+        // 1. Lấy danh sách acc từ kho
+        var accs = (await db.QueryAsync<X_Acc>(
+            "SELECT TOP (@qty) * FROM X_Acc WHERE AccNew=@isNew AND IsSold=0",
+            new { qty, isNew },
+            transaction: transaction
+        )).ToList();
+
+        if (accs.Count < qty)
+        {
+            await bot.SendMessage(chatId, "😔 Kho hàng không đủ. Liên hệ Admin đơn: " + transId);
+            return;
+        }
+
+        long totalAmount = CalculatePrice(qty, isNew);
+        StringBuilder sb = new StringBuilder();
+        var soldList = new List<SoldAccount>();
+
+        foreach (var acc in accs)
+        {
+            string credentials = $"{acc.TK}|{acc.MK}";
+            sb.AppendLine(credentials);
+            soldList.Add(new SoldAccount
+            {
+                TransactionId = transId,
+                ChatId = chatId,
+                Credentials = credentials,
+                IsNew = isNew
+            });
+        }
+
+        // 2. LƯU THÔNG TIN TRANSACTION (TỔNG QUAN)
+        string sqlOrder = @"INSERT INTO Transactions (OrderCode, ChatId, Quantity, TotalAmount, IsNewType, Status, CreatedAt) 
+                            VALUES (@OrderCode, @ChatId, @Quantity, @TotalAmount, @IsNewType, 'PAID', GETDATE())";
+        await db.ExecuteAsync(sqlOrder, new
+        {
+            OrderCode = transId,
+            ChatId = chatId,
+            Quantity = qty,
+            TotalAmount = totalAmount,
+            IsNewType = isNew
+        }, transaction: transaction);
+
+        // 3. CẬP NHẬT KHO & LƯU CHI TIẾT TÀI KHOẢN (SOLDACCOUNTS)
+        await db.ExecuteAsync("UPDATE X_Acc SET IsSold=1 WHERE ID IN @Ids", new { Ids = accs.Select(a => a.ID) }, transaction: transaction);
+
+        string sqlInsertSold = @"INSERT INTO SoldAccounts (TransactionId, ChatId, Credentials, IsNew, PurchaseDate) 
+                                 VALUES (@TransactionId, @ChatId, @Credentials, @IsNew, GETDATE())";
+        await db.ExecuteAsync(sqlInsertSold, soldList, transaction: transaction);
+
+        // XÁC NHẬN HOÀN TẤT GIAO DỊCH DATABASE
+        transaction.Commit();
+
+        // 4. Tạo file và gửi cho khách
+        string fileName = $"Acc_{transId}.txt";
+        await System.IO.File.WriteAllTextAsync(fileName, sb.ToString());
+
+        try
+        {
+            using (var stream = System.IO.File.OpenRead(fileName))
+            {
+                await bot.SendDocument(
+                    chatId: chatId,
+                    document: InputFile.FromStream(stream, fileName),
+                    caption: $"✅ **Giao hàng thành công!**\n📦 Đơn hàng: `{transId}`\nSố lượng: {qty} tài khoản."
+                );
+            }
+        }
+        finally
+        {
+            if (System.IO.File.Exists(fileName)) System.IO.File.Delete(fileName);
+        }
     }
-
-    StringBuilder sb = new StringBuilder();
-    foreach (var acc in accs) {
-        sb.AppendLine($"{acc.TK}|{acc.MK}");
-        db.Execute("UPDATE X_Acc SET IsSold=1 WHERE ID=@ID", new { acc.ID });
-        db.Execute("INSERT INTO X_Acc_Sold (ID_X_Acc, Transaction_ID) VALUES (@ID, @transId)", new { acc.ID, transId });
+    catch (Exception ex)
+    {
+        transaction.Rollback(); // Nếu có lỗi, hoàn trả lại dữ liệu (không trừ kho, không lưu đơn)
+        Console.WriteLine($"Lỗi giao hàng đơn {transId}: " + ex.Message);
+        await bot.SendMessage(chatId, "❌ Có lỗi xảy ra trong quá trình xử lý đơn hàng. Vui lòng báo Admin!");
     }
-
-    string fileName = $"Accounts_{transId}.txt";
-    System.IO.File.WriteAllText(fileName, sb.ToString());
-
-    using var stream = System.IO.File.OpenRead(fileName);
-    await bot.SendDocument(chatId, InputFile.FromStream(stream, fileName), caption: "✅ Thanh toán thành công! Cảm ơn bạn đã ủng hộ.");
 }
+
+long CalculatePrice(int qty, bool isNew) => isNew ? (qty < 150 ? qty * 999 : qty * 819) : (qty < 150 ? qty * 1199 : qty * 899);
 
 Task HandleErrorAsync(ITelegramBotClient bot, Exception ex, CancellationToken ct) { Console.WriteLine(ex); return Task.CompletedTask; }
-
-public class PurchaseSession {
-    public bool AccNew { get; set; }
-    public string Step { get; set; }
-}

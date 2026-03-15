@@ -1,3 +1,9 @@
+D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.csproj.AssemblyReference.cache
+D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.GeneratedMSBuildEditorConfig.editorconfig
+D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.AssemblyInfoInputs.cache
+D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.AssemblyInfo.cs
+D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.csproj.CoreCompileInputs.cache
+D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.sourcelink.json
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\BotTele.exe
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\BotTele.deps.json
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\BotTele.runtimeconfig.json
@@ -14,7 +20,12 @@ D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Cachi
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Configuration.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Configuration.Abstractions.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Configuration.Binder.dll
+D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.DependencyInjection.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.DependencyInjection.Abstractions.dll
+D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Diagnostics.dll
+D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Diagnostics.Abstractions.dll
+D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Http.dll
+D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Logging.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Logging.Abstractions.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Options.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.Extensions.Options.ConfigurationExtensions.dll
@@ -28,6 +39,7 @@ D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.IdentityModel.Pr
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.IdentityModel.Protocols.OpenIdConnect.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.IdentityModel.Tokens.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Microsoft.SqlServer.Server.dll
+D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\PayOS.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\Sprache.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\System.ClientModel.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\System.Configuration.ConfigurationManager.dll
@@ -58,12 +70,6 @@ D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\runtimes\win-x86\native\Mi
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\runtimes\win\lib\net9.0\System.Diagnostics.EventLog.Messages.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\runtimes\win\lib\net9.0\System.Diagnostics.EventLog.dll
 D:\Learn C#\Traning\BotTele\BotTele\bin\Debug\net10.0\runtimes\win\lib\net9.0\System.Security.Cryptography.Pkcs.dll
-D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.csproj.AssemblyReference.cache
-D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.GeneratedMSBuildEditorConfig.editorconfig
-D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.AssemblyInfoInputs.cache
-D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.AssemblyInfo.cs
-D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.csproj.CoreCompileInputs.cache
-D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.sourcelink.json
 D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.csproj.Up2Date
 D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\BotTele.dll
 D:\Learn C#\Traning\BotTele\BotTele\obj\Debug\net10.0\refint\BotTele.dll
