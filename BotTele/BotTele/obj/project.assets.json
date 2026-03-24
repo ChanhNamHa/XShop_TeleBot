@@ -2017,8 +2017,8 @@
       "Dapper >= 2.1.72",
       "DotNetEnv >= 3.1.1",
       "Microsoft.Data.SqlClient >= 6.1.4",
-      "PayOS >= 2.0.1",
-      "Telegram.Bot >= 22.9.5.3"
+      "Telegram.Bot >= 22.9.5.3",
+      "payOS >= 2.0.1"
     ]
   },
   "packageFolders": {
@@ -2065,7 +2065,7 @@
         "auditLevel": "low",
         "auditMode": "all"
       },
-      "SdkAnalysisLevel": "10.0.100"
+      "SdkAnalysisLevel": "10.0.200"
     },
     "frameworks": {
       "net10.0": {
@@ -2083,13 +2083,13 @@
             "target": "Package",
             "version": "[6.1.4, )"
           },
-          "PayOS": {
-            "target": "Package",
-            "version": "[2.0.1, )"
-          },
           "Telegram.Bot": {
             "target": "Package",
             "version": "[22.9.5.3, )"
+          },
+          "payOS": {
+            "target": "Package",
+            "version": "[2.0.1, )"
           }
         },
         "imports": [
@@ -2108,7 +2108,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.103/PortableRuntimeIdentifierGraph.json",
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.201/PortableRuntimeIdentifierGraph.json",
         "packagesToPrune": {
           "Microsoft.CSharp": "(,4.7.32767]",
           "Microsoft.VisualBasic": "(,10.4.32767]",
