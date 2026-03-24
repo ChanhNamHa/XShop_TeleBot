@@ -25,6 +25,7 @@ var payOS = new PayOSClient(
 var botClient = new TelegramBotClient(Environment.GetEnvironmentVariable("BOT_TOKEN"));
 string dbConn = Environment.GetEnvironmentVariable("DB_CONN");
 var userState = new Dictionary<long, PurchaseSession>();
+var accountService = new AccountService(dbConn);
 
 using var cts = new CancellationTokenSource();
 
@@ -211,95 +212,32 @@ async Task ProcessQuantityInput(ITelegramBotClient bot, Message msg, PurchaseSes
     }
     userState.Remove(msg.Chat.Id);
 }
-
+// Trong hàm DeliverProduct của bạn:
 async Task DeliverProduct(ITelegramBotClient bot, long chatId, string transId, int qty, bool isNew)
 {
-    using var db = new SqlConnection(dbConn);
-    await db.OpenAsync();
-    using var transaction = db.BeginTransaction(); // Bắt đầu Transaction để an toàn dữ liệu
-
-    try
+    try 
     {
-        // 1. Lấy danh sách acc từ kho
-        var accs = (await db.QueryAsync<X_Acc>(
-            "SELECT TOP (@qty) * FROM X_Acc WHERE AccNew=@isNew AND IsSold=0",
-            new { qty, isNew },
-            transaction: transaction
-        )).ToList();
+        // Chỉ gọi Service để xử lý DB
+        var deliveredAccs = await accountService.ProcessDeliveryAsync(chatId, transId, qty, isNew);
 
-        if (accs.Count < qty)
-        {
-            await bot.SendMessage(chatId, "😔 Kho hàng không đủ. Liên hệ Admin đơn: " + transId);
-            return;
-        }
-
-        long totalAmount = CalculatePrice(qty, isNew);
+        // Logic của Bot: Tạo file và gửi tin nhắn (Presentation Logic)
         StringBuilder sb = new StringBuilder();
-        var soldList = new List<SoldAccount>();
+        foreach (var acc in deliveredAccs) sb.AppendLine($"{acc.TK}|{acc.MK}");
 
-        foreach (var acc in accs)
-        {
-            string credentials = $"{acc.TK}|{acc.MK}";
-            sb.AppendLine(credentials);
-            soldList.Add(new SoldAccount
-            {
-                TransactionId = transId,
-                ChatId = chatId,
-                Credentials = credentials,
-                IsNew = isNew
-            });
-        }
-
-        // 2. LƯU THÔNG TIN TRANSACTION (TỔNG QUAN)
-        string sqlOrder = @"INSERT INTO Transactions (OrderCode, ChatId, Quantity, TotalAmount, IsNewType, Status, CreatedAt) 
-                            VALUES (@OrderCode, @ChatId, @Quantity, @TotalAmount, @IsNewType, 'PAID', GETDATE())";
-        await db.ExecuteAsync(sqlOrder, new
-        {
-            OrderCode = transId,
-            ChatId = chatId,
-            Quantity = qty,
-            TotalAmount = totalAmount,
-            IsNewType = isNew
-        }, transaction: transaction);
-
-        // 3. CẬP NHẬT KHO & LƯU CHI TIẾT TÀI KHOẢN (SOLDACCOUNTS)
-        await db.ExecuteAsync("UPDATE X_Acc SET IsSold=1 WHERE ID IN @Ids", new { Ids = accs.Select(a => a.ID) }, transaction: transaction);
-
-        string sqlInsertSold = @"INSERT INTO SoldAccounts (TransactionId, ChatId, Credentials, IsNew, PurchaseDate) 
-                                 VALUES (@TransactionId, @ChatId, @Credentials, @IsNew, GETDATE())";
-        await db.ExecuteAsync(sqlInsertSold, soldList, transaction: transaction);
-
-        // XÁC NHẬN HOÀN TẤT GIAO DỊCH DATABASE
-        transaction.Commit();
-
-        // 4. Tạo file và gửi cho khách
         string fileName = $"Acc_{transId}.txt";
         await System.IO.File.WriteAllTextAsync(fileName, sb.ToString());
-
-        try
+        
+        using (var stream = System.IO.File.OpenRead(fileName))
         {
-            using (var stream = System.IO.File.OpenRead(fileName))
-            {
-                await bot.SendDocument(
-                    chatId: chatId,
-                    document: InputFile.FromStream(stream, fileName),
-                    caption: $"✅ **Giao hàng thành công!**\n📦 Đơn hàng: `{transId}`\nSố lượng: {qty} tài khoản."
-                );
-            }
+            await bot.SendDocument(chatId, InputFile.FromStream(stream, fileName), caption: "✅ Thành công!");
         }
-        finally
-        {
-            if (System.IO.File.Exists(fileName)) System.IO.File.Delete(fileName);
-        }
+        System.IO.File.Delete(fileName);
     }
     catch (Exception ex)
     {
-        transaction.Rollback(); // Nếu có lỗi, hoàn trả lại dữ liệu (không trừ kho, không lưu đơn)
-        Console.WriteLine($"Lỗi giao hàng đơn {transId}: " + ex.Message);
-        await bot.SendMessage(chatId, "❌ Có lỗi xảy ra trong quá trình xử lý đơn hàng. Vui lòng báo Admin!");
+        await bot.SendMessage(chatId, "❌ Lỗi hệ thống: " + ex.Message);
     }
 }
-
 long CalculatePrice(int qty, bool isNew) => isNew ? (qty < 150 ? qty * 999 : qty * 819) : (qty < 150 ? qty * 1199 : qty * 899);
 
 Task HandleErrorAsync(ITelegramBotClient bot, Exception ex, CancellationToken ct) { Console.WriteLine(ex); return Task.CompletedTask; }

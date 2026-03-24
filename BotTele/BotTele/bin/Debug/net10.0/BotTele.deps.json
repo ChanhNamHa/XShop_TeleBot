@@ -11,8 +11,8 @@
           "Dapper": "2.1.72",
           "DotNetEnv": "3.1.1",
           "Microsoft.Data.SqlClient": "6.1.4",
-          "payOS": "2.0.1",
-          "Telegram.Bot": "22.9.5.3"
+          "Telegram.Bot": "22.9.5.3",
+          "payOS": "2.0.1"
         },
         "runtime": {
           "BotTele.dll": {}
